@@ -9,9 +9,17 @@ import {
   type Result
 } from "../../shared/decode.ts";
 import {
+  decodeLocalExams,
+  mergeExamAttempts,
+  trimExamsToByteBudget,
+  utf8ByteLength,
+  type ExamAttempt
+} from "../../shared/exams.ts";
+import {
   decodeProgressSettings,
   decodeSamplingPreferences,
   decodeSavedReviewSettings,
+  maxProgressBodyBytes,
   mergeSamplingPreferences,
   updatedProgressSettings,
   type ProgressSettings
@@ -26,12 +34,14 @@ export interface ProgressData {
   readonly records: Records;
   readonly reviewSettings: ReviewSettings;
   readonly sampling: SamplingPreferences;
+  readonly exams: readonly ExamAttempt[];
 }
 
 export interface IncomingProgress {
   readonly records: readonly (readonly [string, ProgressRecord])[];
   readonly reviewSettings: ReviewSettings | null;
   readonly sampling: Partial<SamplingPreferences>;
+  readonly exams?: readonly ExamAttempt[];
 }
 
 export interface MergeResult {
@@ -40,6 +50,8 @@ export interface MergeResult {
   readonly matched: number;
   readonly settingsChanged: boolean;
   readonly samplingChanged: boolean;
+  readonly examsChanged: boolean;
+  readonly examsAdded: number;
 }
 
 export interface StoredProgress {
@@ -81,13 +93,16 @@ export function mergeProgressData(local: ProgressData, incoming: IncomingProgres
     ? latestReviewSettings(local.reviewSettings, incoming.reviewSettings)
     : local.reviewSettings;
   const sampling = mergeSamplingPreferences(local.sampling, incoming.sampling);
+  const exams = mergeExamAttempts(local.exams, incoming.exams ?? []);
   const settingsChanged = reviewSettings !== local.reviewSettings;
   return {
-    data: { records: records.value, reviewSettings, sampling: sampling.value },
-    changed: records.changed || settingsChanged || sampling.changed,
+    data: { records: records.value, reviewSettings, sampling: sampling.value, exams: exams.value },
+    changed: records.changed || settingsChanged || sampling.changed || exams.changed,
     matched: incoming.records.length,
     settingsChanged,
-    samplingChanged: sampling.changed
+    samplingChanged: sampling.changed,
+    examsChanged: exams.changed,
+    examsAdded: exams.added
   };
 }
 
@@ -164,21 +179,29 @@ export function snapshotToIncoming(remote: RemoteProgress, bank: BankIndex): Inc
   return {
     records,
     reviewSettings: remote.reviewSettings ? decodeSavedReviewSettings(remote.reviewSettings) : null,
-    sampling: bank.isCourseBank && remote.sampling ? decodeSamplingPreferences(remote.sampling) : {}
+    sampling: bank.isCourseBank && remote.sampling ? decodeSamplingPreferences(remote.sampling) : {},
+    exams: remote.exams ? decodeLocalExams(remote.exams) : []
   };
 }
 
-export function progressSnapshot(data: ProgressData, bank: BankIndex): ProgressSnapshot {
+export function progressSnapshot(
+  data: ProgressData,
+  bank: BankIndex,
+  maxBytes: number | null = maxProgressBodyBytes
+): ProgressSnapshot {
   const records = emptyDict<SnapshotEntry>();
   for (const [id, record] of Object.entries(data.records)) {
     const signature = bank.signatures[id];
     if (bank.byId.has(id) && signature !== undefined)
       records[id] = { signature, record: normalizeProgressRecord({ ...record }) };
   }
-  return {
+  const base = {
     records,
     ...updatedProgressSettings(data.reviewSettings, bank.isCourseBank ? data.sampling : undefined)
   };
+  const exams =
+    maxBytes === null ? data.exams : trimExamsToByteBudget(utf8ByteLength(JSON.stringify(base)), data.exams, maxBytes);
+  return exams.length > 0 ? { ...base, exams } : base;
 }
 
 // Tabs compare localStorage text directly to skip re-reads, so the top-level key order must stay fixed.

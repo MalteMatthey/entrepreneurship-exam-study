@@ -3,6 +3,7 @@ import type { BankIndex } from "../core/bank.ts";
 import {
   examCaption,
   lectureFilterLabel,
+  originFilterLabels,
   paperFilterLabel,
   studyTotalsDetail,
   type CourseLabels
@@ -29,6 +30,7 @@ export interface LayoutDeps {
   readonly cardHost: Pick<StudyCardHost, "refreshSlidePreview" | "refreshShortcuts">;
   readonly refreshStudy: () => void;
   readonly dispatchView: (action: ViewAction) => void;
+  readonly requestLeaveMode?: (nextMode: (typeof modes)[number], proceed: () => void) => void;
 }
 
 export interface LayoutUi {
@@ -44,13 +46,10 @@ export interface LayoutUi {
   bindMediaEvents(): void;
 }
 
-const originLabels = {
-  original: "Original exam questions",
-  generated: "Generated questions",
-  lecture: "Lecture questions",
-  recording: "Recordings"
-};
-const originOptions: readonly FilterOption[] = questionKinds.map(value => ({ value, label: originLabels[value] }));
+const originOptions: readonly FilterOption[] = questionKinds.map(value => ({
+  value,
+  label: originFilterLabels[value]
+}));
 
 interface LayoutState {
   readonly deps: LayoutDeps;
@@ -88,9 +87,9 @@ function renderChrome(state: LayoutState, view: RenderView): void {
   state.filters.papers.showSelection(papers);
   dom["question-order"].value = view.questionOrder;
   renderReviewPause(dom, view.reviewsPaused);
-  dom["filter-panel"].hidden = mode === "settings" || mode === "parked";
+  dom["filter-panel"].hidden = mode === "settings" || mode === "parked" || mode === "exam";
   if (dom["filter-panel"].hidden) closeFilterMenus(dom);
-  dom["daily-plan-details"].hidden = mode === "settings" || mode === "parked";
+  dom["daily-plan-details"].hidden = mode === "settings" || mode === "parked" || mode === "exam";
   const active = [lectures, origins, papers].filter(selected => selected.length > 0).length;
   dom["filter-summary"].textContent = active ? `Filters (${String(active)} active)` : "Filters";
   updateTotals(dom, view);
@@ -163,17 +162,10 @@ function autoSlidePreview(state: LayoutState): boolean {
 }
 
 function applySlidePreview(state: LayoutState): void {
-  const saved = state.deps.preferences.get("slidePreview");
-  state.deps.dom["settings-slide-preview"].value = saved === null ? "auto" : String(saved);
+  const { dom, preferences } = state.deps;
+  const saved = preferences.get("slidePreview");
+  dom["settings-slide-preview"].value = saved === null ? "auto" : String(saved);
   state.deps.cardHost.refreshSlidePreview(autoSlidePreview(state));
-}
-
-function applyShortcuts(deps: LayoutDeps): void {
-  deps.cardHost.refreshShortcuts(deps.preferences.get("shortcuts"));
-}
-
-function applyQuestionOrder(deps: LayoutDeps): void {
-  deps.dom["question-order"].value = deps.preferences.get("questionOrder");
 }
 
 function applyTheme(state: LayoutState): void {
@@ -199,10 +191,10 @@ function applyExternalPreference(state: LayoutState, name: LayoutPreference): vo
       setQuestionSourcesOpen(state.deps.dom, state.deps.preferences.get("sourcesOpen"));
       return;
     case "shortcuts":
-      applyShortcuts(state.deps);
+      state.deps.cardHost.refreshShortcuts(state.deps.preferences.get("shortcuts"));
       return;
     case "questionOrder":
-      applyQuestionOrder(state.deps);
+      state.deps.dom["question-order"].value = state.deps.preferences.get("questionOrder");
       state.deps.refreshStudy();
       return;
     case "reviewsPaused":
@@ -241,7 +233,7 @@ function bindPreferenceEvents(state: LayoutState): void {
   });
   dom["settings-shortcuts"].addEventListener("change", () => {
     preferences.set("shortcuts", dom["settings-shortcuts"].checked);
-    applyShortcuts(state.deps);
+    state.deps.cardHost.refreshShortcuts(preferences.get("shortcuts"));
   });
   dom["question-order"].addEventListener("change", () => {
     const { value } = dom["question-order"];
@@ -276,12 +268,16 @@ function bindReviewPauseEvents(deps: LayoutDeps): void {
 }
 
 function bindNavigationEvents(state: LayoutState): void {
-  const { dispatchView } = state.deps;
+  const { dispatchView, requestLeaveMode } = state.deps;
   for (const button of state.modeButtons) {
     const mode = button.dataset["mode"];
     if (!isOneOf(modes, mode)) continue;
     button.addEventListener("click", () => {
-      dispatchView({ type: "set-mode", mode });
+      const go = () => {
+        dispatchView({ type: "set-mode", mode });
+      };
+      if (requestLeaveMode) requestLeaveMode(mode, go);
+      else go();
     });
   }
   state.filters.lectures.onSelectionChange(lectures => {
@@ -356,21 +352,21 @@ export function createLayoutUi(deps: LayoutDeps): LayoutUi {
       setSidebarCollapsed(state, deps.preferences.get("sidebarCollapsed"));
       setQuestionSourcesOpen(deps.dom, deps.preferences.get("sourcesOpen"));
       applySlidePreview(state);
-      applyShortcuts(deps);
-      applyQuestionOrder(deps);
+      deps.cardHost.refreshShortcuts(deps.preferences.get("shortcuts"));
+      deps.dom["question-order"].value = deps.preferences.get("questionOrder");
       applyTheme(state);
     },
     applyExternalPreference: name => {
       applyExternalPreference(state, name);
     },
-    bindPreferenceEvents: () => {
+    bindPreferenceEvents() {
       bindPreferenceEvents(state);
       bindReviewPauseEvents(deps);
     },
-    bindNavigationEvents: () => {
+    bindNavigationEvents() {
       bindNavigationEvents(state);
     },
-    bindMediaEvents: () => {
+    bindMediaEvents() {
       bindMediaEvents(state);
     }
   };

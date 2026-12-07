@@ -85,6 +85,13 @@
                 </svg>
                 <span class="mode-label">Study</span>
               </button>
+              <button class="mode" type="button" data-mode="exam" aria-pressed="false">
+                <svg class="mode-icon sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="13" r="7" />
+                  <path d="M12 9v4l2.5 1.5M9 3h6M12 3v3" />
+                </svg>
+                <span class="mode-label">Exam</span><span id="exam-timer-badge" class="mode-number" hidden></span>
+              </button>
               <button class="mode" type="button" data-mode="parked" aria-pressed="false">
                 <svg class="mode-icon sidebar-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 20V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v15l-6-4-6 4Z" />
@@ -365,6 +372,11 @@
                 ></div>
               </figure>
             </form>
+          </section>
+
+          <section id="exam-view" aria-labelledby="exam-title" hidden>
+            <h2 id="exam-title" class="empty-title" tabindex="-1">Exam</h2>
+            <div id="exam-content"></div>
           </section>
 
           <section id="history-view" aria-labelledby="history-title" hidden>
@@ -715,6 +727,35 @@
       <form method="dialog" class="reset-actions">
         <button class="button button-secondary" type="submit" autofocus>Cancel</button>
         <button id="confirm-reset" class="button" type="button">Start at zero</button>
+      </form>
+    </dialog>
+    <dialog
+      id="exam-leave-dialog"
+      class="reset-dialog"
+      aria-labelledby="exam-leave-title"
+      aria-describedby="exam-leave-description"
+    >
+      <h2 id="exam-leave-title">Leave active exam?</h2>
+      <p id="exam-leave-description">
+        Your exam is still in progress. Leaving pauses the timer and keeps your answers so you can resume from the Exam
+        tab.
+      </p>
+      <form method="dialog" class="reset-actions">
+        <button class="button button-secondary" type="submit" autofocus>Stay in exam</button>
+        <button id="exam-confirm-leave" class="button" type="button">Pause &amp; leave</button>
+      </form>
+    </dialog>
+    <dialog
+      id="exam-submit-dialog"
+      class="reset-dialog"
+      aria-labelledby="exam-submit-title"
+      aria-describedby="exam-submit-message"
+    >
+      <h2 id="exam-submit-title">Submit exam?</h2>
+      <p id="exam-submit-message"></p>
+      <form method="dialog" class="reset-actions">
+        <button class="button button-secondary" type="submit" autofocus>Continue exam</button>
+        <button id="exam-confirm-submit" class="button" type="button">Submit exam</button>
       </form>
     </dialog>
     <dialog id="quick-tour" class="tour-dialog" aria-labelledby="tour-title">

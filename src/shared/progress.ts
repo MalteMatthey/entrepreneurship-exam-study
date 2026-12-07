@@ -1,9 +1,14 @@
 import { invalid, isBoolean, isCount, isObject, isOneOf, ok, type Dict, type Result } from "./decode.ts";
+import { decodeSavedExams, type ExamAttempt } from "./exams.ts";
+import { isProgressId, isProgressRecordId, isProgressSignature } from "./ids.ts";
+
+export { isProgressId, isProgressRecordId };
 
 export const progressApiPath = "/api/progress";
+export const maxProgressBodyBytes = 1024 * 1024;
 
 /** Only the app of this progress version may save; older tabs get a 410 and reload. */
-export const currentProgressVersion = "7";
+export const currentProgressVersion = "8";
 
 /**
  * The main bank of this release: all writes need this revision. Kept here rather than read from questions.json,
@@ -19,21 +24,9 @@ export const intervals = [2, 4, 7, 14, 21] as const;
 export const maximumFixedInterval = 365;
 const maximumGrowingInterval: number = intervals[4];
 const reviewModes = ["fixed", "growing"] as const;
-const invalidIdCharacters = /[\p{Cc}\p{Cs}]/u;
-const objectPropertyNames = new Set(Object.getOwnPropertyNames(Object.prototype));
 
 // S3 keys are limited to 1024 bytes. The base64url bank ID follows the 64-byte profile hash.
 export const maxBankBytes = Math.floor(((1024 - "profiles//.json".length - 64) * 3) / 4);
-
-export function isProgressId(value: unknown): value is string {
-  return (
-    typeof value === "string" && value.length <= 256 && value.trim().length > 0 && !invalidIdCharacters.test(value)
-  );
-}
-
-export function isProgressRecordId(value: unknown): value is string {
-  return isProgressId(value) && !objectPropertyNames.has(value) && !value.startsWith("@study/");
-}
 
 export function isProgressBankId(value: unknown): value is string {
   return isProgressId(value) && new TextEncoder().encode(value).length <= maxBankBytes;
@@ -138,13 +131,15 @@ export function samplingChoiceChanged(before: SamplingPreferences, after: Sampli
 interface ProgressSettingFields {
   reviewSettings: ReviewSettings;
   sampling: SamplingPreferences;
+  exams: readonly ExamAttempt[];
 }
 type SettingsName = keyof ProgressSettingFields;
 export type ProgressSettings = Readonly<Partial<ProgressSettingFields>>;
 // Declaration order is the order of the settings fields in serialized documents.
 const savedSettingsDecoders: { [Name in SettingsName]: (value: unknown) => ProgressSettingFields[Name] | null } = {
   reviewSettings: decodeSavedReviewSettings,
-  sampling: decodeSavedSamplingPreferences
+  sampling: decodeSavedSamplingPreferences,
+  exams: decodeSavedExams
 };
 const isSettingsName = (name: string): name is SettingsName => Object.hasOwn(savedSettingsDecoders, name);
 const settingsNames = Object.keys(savedSettingsDecoders).filter(isSettingsName);
@@ -178,11 +173,13 @@ export function progressSettingsOf(value: ProgressSettings, fallback?: ProgressS
 
 export function updatedProgressSettings(
   reviewSettings: ReviewSettings | null,
-  sampling?: SamplingPreferences
+  sampling?: SamplingPreferences,
+  exams?: readonly ExamAttempt[]
 ): ProgressSettings {
   return {
     ...(reviewSettings !== null && reviewSettings.updatedAt > 0 && { reviewSettings }),
-    ...(sampling !== undefined && samplingPreferenceNames.some(name => sampling[name].updatedAt > 0) && { sampling })
+    ...(sampling !== undefined && samplingPreferenceNames.some(name => sampling[name].updatedAt > 0) && { sampling }),
+    ...(exams !== undefined && exams.length > 0 && { exams })
   };
 }
 
@@ -216,16 +213,10 @@ export interface ProgressDocument extends ProgressDocumentBody {
 }
 
 const maxRecords = 4096;
-const maxSignatureLength = 1024;
 
 function isProgressEntry(value: unknown): value is ProgressEntry {
   return (
-    isObject(value) &&
-    Object.keys(value).length === 2 &&
-    typeof value.signature === "string" &&
-    value.signature.length > 0 &&
-    value.signature.length <= maxSignatureLength &&
-    isObject(value.record)
+    isObject(value) && Object.keys(value).length === 2 && isProgressSignature(value.signature) && isObject(value.record)
   );
 }
 

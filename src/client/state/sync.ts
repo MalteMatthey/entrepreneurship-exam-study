@@ -1,9 +1,11 @@
 import { err, ok, type Dict, type Result } from "../../shared/decode.ts";
+import { mergeExamAttempts, trimExamsToByteBudget, utf8ByteLength } from "../../shared/exams.ts";
 import {
   currentBank,
   currentProgressVersion,
   decodeProgressDocument,
   hasProgressSettings,
+  maxProgressBodyBytes,
   progressApiPath,
   progressSettingsOf,
   type ProgressDocument,
@@ -155,7 +157,16 @@ function remoteDocumentBody(remote: ProgressDocument): ProgressDocumentBody {
 function nextDocumentBody(remote: ProgressDocument, store: SyncDeps["store"]): SyncUpload {
   const snap = store.snapshot();
   const records = { ...remote.records, ...snap.records };
-  return { records, ...progressSettingsOf(snap, remote) };
+  const settings = progressSettingsOf(snap, remote);
+  const mergedExams = mergeExamAttempts(snap.exams ?? [], remote.exams ?? []).value;
+  if (!mergedExams.length) return { records, ...settings };
+  const base: SyncUpload = {
+    records,
+    ...(settings.reviewSettings !== undefined && { reviewSettings: settings.reviewSettings }),
+    ...(settings.sampling !== undefined && { sampling: settings.sampling })
+  };
+  const fitted = trimExamsToByteBudget(utf8ByteLength(JSON.stringify(base)), mergedExams, maxProgressBodyBytes);
+  return fitted.length > 0 ? { ...base, exams: fitted } : base;
 }
 
 async function upload(

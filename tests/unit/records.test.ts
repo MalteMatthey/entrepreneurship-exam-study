@@ -29,7 +29,8 @@ const signature = (id: string) => bank.signatures[id] ?? "";
 const data = (records: Record<string, ProgressRecord>, reviewSettings = defaultReviewSettings): ProgressData => ({
   records,
   reviewSettings,
-  sampling: defaultSamplingPreferences()
+  sampling: defaultSamplingPreferences(),
+  exams: []
 });
 
 test("the next practice counts both attempts made offline before syncing", () => {

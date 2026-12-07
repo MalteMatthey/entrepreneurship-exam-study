@@ -22,13 +22,14 @@ import {
 
 const views: Record<Mode, string> = {
   practice: "#question-view",
+  exam: "#exam-view",
   parked: "#parked-view",
   history: "#history-view",
   settings: "#settings-view"
 };
 
 async function expectModesSwitchCleanly(page: Page, total: number, title: string) {
-  for (const mode of ["parked", "history", "settings", "practice"] as const) {
+  for (const mode of ["exam", "parked", "history", "settings", "practice"] as const) {
     await switchMode(page, mode);
     for (const [other, selector] of Object.entries(views)) {
       await expect(modeButton(page, other as Mode)).toHaveAttribute("aria-pressed", String(other === mode));

@@ -64,7 +64,7 @@ export function sampleCountFor(questionId: string, variants: Variants): number {
   return list?.length ? list.length + 1 : 0;
 }
 
-function nextSampleForRecord(record: ProgressRecord | undefined, count: number): number {
+export function nextSampleForRecord(record: Pick<ProgressRecord, "recallCorrect"> | undefined, count: number): number {
   return ((record?.recallCorrect ?? 0) % count) + 1;
 }
 

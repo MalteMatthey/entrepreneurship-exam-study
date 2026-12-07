@@ -42,6 +42,7 @@ const savedView: ActionOutcome = { kind: "view-saved" };
 
 const modeFocusTarget: Readonly<Record<Mode, FocusTarget>> = {
   practice: "question-title",
+  exam: "exam-title",
   parked: "parked-title",
   history: "history-title",
   settings: "settings-title"

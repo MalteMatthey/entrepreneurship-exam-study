@@ -47,11 +47,11 @@ const mutations = [
     replace: "[3, 4, 7, 14, 21]"
   },
   {
-    name: "sync progressVersion 7 -> 6",
+    name: "sync progressVersion 8 -> 7",
     test: sync,
     file: "src/client/state/sync.ts",
     search: 'url.searchParams.set("progressVersion", currentProgressVersion);',
-    replace: 'url.searchParams.set("progressVersion", "6");'
+    replace: 'url.searchParams.set("progressVersion", "7");'
   },
   {
     name: "shuffleOptionOrder skips the last swap",

@@ -18,10 +18,11 @@ src/
     styles/                          CSS split by area, original cascade order
     core/                            pure logic, no DOM
     state/                           effect homes, storage, preferences, bank loader, store, sync, controller
-    ui/                              screens (study/, progress/, parked, settings, devices, tour), layout, bootstrap
+    ui/                              screens (study/, exam/, progress/, parked, settings, devices, tour), layout, bootstrap
   shared/                            for client, server and scripts: zero-dependency decoders
-                                     (decode.ts), course metadata type and decoder (course.ts), progress
-                                     protocol constants, types and document decoder (progress.ts)
+                                     (decode.ts), course metadata type and decoder (course.ts), exam
+                                     attempt schema and merge (exams.ts), progress protocol constants,
+                                     types and document decoder (progress.ts)
   server/progress/                   API handler, HTTP helpers, S3 + memory stores,
                                      proxy, Lambda transport, local API
 netlify/functions/progress.mts       adapter: /api/progress -> proxy -> Lambda
@@ -52,13 +53,14 @@ Locally, `npm run dev` and `npm run preview` serve the same content and mount th
 
 ## Where a change belongs
 
-| Change                                                  | Start here                                                                                                                             |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Card layout, labels or controls                         | The view model in `src/client/core/card-view.ts` and the DOM code in `src/client/ui/study/`.                                           |
-| Study behavior                                          | A command in `src/client/core/study-actions.ts` or `view-actions.ts`. Put scheduling and session rules in their existing core modules. |
-| Progress settings in sync and backups                   | The settings definitions in `src/shared/progress.ts`. Review the release contract before changing saved data.                          |
-| Browser preferences such as question order or shortcuts | The typed preferences in `src/client/state/preferences.ts`.                                                                            |
-| A slide reference                                       | `src/shared/reference-slide.ts` owns the selection order. The browser resolves links and the generator validates PDFs.                 |
+| Change                                                  | Start here                                                                                                                                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Card layout, labels or controls                         | The view model in `src/client/core/card-view.ts` and the DOM code in `src/client/ui/study/`.                                                                                    |
+| Study behavior                                          | A command in `src/client/core/study-actions.ts` or `view-actions.ts`. Put scheduling and session rules in their existing core modules.                                          |
+| Progress settings in sync and backups                   | The settings definitions in `src/shared/progress.ts`. Review the release contract before changing saved data.                                                                   |
+| Browser preferences such as question order or shortcuts | The typed preferences in `src/client/state/preferences.ts`.                                                                                                                     |
+| A slide reference                                       | `src/shared/reference-slide.ts` owns the selection order. The browser resolves links and the generator validates PDFs.                                                          |
+| Exam mode (setup, timer, review, synced history)        | Pure rules in `src/client/core/exam/`, browser-local active exam in `src/client/state/exam-store.ts`, UI in `src/client/ui/exam/`, synced wire schema in `src/shared/exams.ts`. |
 
 ### Study state and progress
 
@@ -83,7 +85,7 @@ Follow the [release runbook](deployment.md) when changing these contracts.
 
 - **Bank fingerprint.** The browser's bank identity uses FNV-1a over the stable-stringified bank. Question signatures hash `{ id, question }`. A changed question loses its progress unless the release migrates it. The network release revision is the first 16 hex digits of SHA-256 over compact bank JSON with the `revision` field omitted. The build compares it with the small metadata used by the browser and adapters.
 - **Storage names.** All `tum-entrepreneurship-*` keys in localStorage and sessionStorage, the S3 key layout and the key-derivation salt.
-- **Protocol.** Reads remain available with a valid key. A write requires the current progress version and course release revision on every bank. The active bank ID selects the storage slot. A stale write returns 410 and the app asks the user to reload (D15). Browser sync, the write API and saved documents share one wire decoder. One-time converters run offline or during an approved migration and stay outside the deployed application.
+- **Protocol.** Reads remain available with a valid key, except stale-version reads of documents containing `exams` return 410 so older tabs reload instead of failing decode. A write requires the current progress version and course release revision on every bank. The active bank ID selects the storage slot. A stale write returns 410 and the app asks the user to reload (D15). Browser sync, the write API and saved documents share one wire decoder. One-time converters run offline or during an approved migration and stay outside the deployed application.
 - **URLs.** `/`, `/questions.json`, `/variants_patch.json`, `/assets/*`, `/slides/*`, `/papers/*`, `/slide-previews/*`, `/transcripts/*`, `/api/progress`.
 
 ## Build output

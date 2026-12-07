@@ -51,7 +51,7 @@ export {
 export const NOW = new Date("2026-12-01T10:00:00+01:00");
 const RANDOM_SEED = 20_261_201;
 
-export type Mode = "practice" | "parked" | "history" | "settings";
+export type Mode = "practice" | "exam" | "parked" | "history" | "settings";
 
 export interface Question {
   id: string;
@@ -209,6 +209,7 @@ export async function openInNewBrowser(browser: Browser, url = "/") {
 
 const modePatterns: Record<Mode, RegExp> = {
   practice: /^Study$/,
+  exam: /^Exam/,
   parked: /^Parked/,
   history: /^Progress$/,
   settings: /^Settings$/

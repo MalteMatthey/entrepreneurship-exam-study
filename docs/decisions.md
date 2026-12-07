@@ -36,6 +36,10 @@ David chose one owner for each state change. The controller applies commands and
 
 David requested a reversible pause for scheduled reviews. It is a preference shared by tabs in the same browser, like new question order. Study holds due cards and restores the mix of reviews and new cards on resume. New retries count cards available when they are queued. Pausing can bring an already queued retry forward. Due dates and the due count still reflect the saved review schedule.
 
+## Exam mode isolation and v8 sync
+
+Exam mode stays isolated from Study progress records, spaced-repetition schedules, and Study filters. Active timed exams live in browser-local storage under `${progress}/active-exam` and serialize cross-tab writes through the browser storage lock. Completed exam attempts are stored under `${progress}/exams` and synced in an optional `exams` array (capped at 50 and trimmed oldest-first within the 1 MiB sync body budget so Study records always fit, merged by attempt ID, included in progress backups). Adding `exams` bumps `currentProgressVersion` from `7` to `8`: stale v7 writes always return `410`, and stale v7 reads return `410` whenever the stored profile contains `exams` so older tabs prompt to reload instead of stalling on decode. Deploying requires the coordinated AWS Lambda rollout (`npm run build:lambda` and updating Netlify's approved release entry per [deployment.md](deployment.md)), while existing v7 S3 profiles require no data migration because `exams` is omitted when empty. Latest optional papers (`W25`, `S26`) are always selectable in Exam filters independently of the Study opt-in setting, and start unchecked by default.
+
 ## Production builds from main
 
 David chose PRs for collaboration and automatic Netlify publication from `main`. The Netlify site holds the approved Lambda fingerprint and invoke credential. A production build copies the credential into its own deploy store only after matching the AWS bundle. This keeps credential access in Netlify and preserves the deploy-specific runtime setup. Use this site only for builds from trusted `main`.

@@ -18,6 +18,7 @@ export interface DevicesDeps {
   readonly reloadPage: () => void;
   readonly refreshStudy: () => void;
   readonly dispatchView: (action: ViewAction) => void;
+  readonly requestLeaveExam?: (proceed: () => void) => void;
 }
 
 export interface DevicesUi {
@@ -68,12 +69,16 @@ async function copyResumeLink(deps: DevicesDeps, button: HTMLButtonElement): Pro
       button.textContent = "Copy resume link";
     }, 2000);
   } else {
-    openDeviceSettings(deps);
-    const input = deps.dom["pair-url"];
-    input.value = url;
-    deps.dom["pair-panel"].hidden = false;
-    input.focus();
-    input.select();
+    const showPairInput = () => {
+      openDeviceSettings(deps);
+      const input = deps.dom["pair-url"];
+      input.value = url;
+      deps.dom["pair-panel"].hidden = false;
+      input.focus();
+      input.select();
+    };
+    if (deps.requestLeaveExam) deps.requestLeaveExam(showPairInput);
+    else showPairInput();
   }
   deps.sync.queue();
 }
@@ -86,6 +91,20 @@ async function copyOldResumeLink(dom: Dom): Promise<void> {
     link.focus();
     link.select();
   }
+}
+
+function importStatusMessage(result: {
+  readonly matched: number;
+  readonly settingsChanged: boolean;
+  readonly examsAdded: number;
+}): string {
+  const parts: string[] = [];
+  if (result.matched) parts.push(`progress for ${String(result.matched)} ${plural(result.matched, "question")}`);
+  if (result.examsAdded) parts.push(`${String(result.examsAdded)} ${plural(result.examsAdded, "exam")}`);
+  if (parts.length) return `Merged ${parts.join(" and ")}.`;
+  return result.settingsChanged
+    ? "Review schedule imported."
+    : "No question records or exams in this file match the current bank.";
 }
 
 function handleProgressImport(deps: DevicesDeps, file: Result<string, string>): void {
@@ -108,13 +127,13 @@ function handleProgressImport(deps: DevicesDeps, file: Result<string, string>): 
     case "stale":
       dom["progress-status"].textContent = "Reload this question bank and try again.";
       return;
+    case "storage-unavailable":
+      dom["progress-status"].textContent =
+        "Could not save imported exams because browser storage is unavailable or full.";
+      return;
     case "merged":
       if (result.changed) refreshStudy();
-      dom["progress-status"].textContent = result.matched
-        ? `Merged progress for ${String(result.matched)} ${plural(result.matched, "question")}.`
-        : result.settingsChanged
-          ? "Review schedule imported."
-          : "No question records in this file match the current bank.";
+      dom["progress-status"].textContent = importStatusMessage(result);
       sync.queue();
   }
 }
@@ -145,7 +164,11 @@ function bindResetEvents(deps: DevicesDeps): void {
 function bindEvents(deps: DevicesDeps): void {
   const { dom, store } = deps;
   dom["progress-link"].addEventListener("click", () => {
-    openDeviceSettings(deps);
+    const proceed = () => {
+      openDeviceSettings(deps);
+    };
+    if (deps.requestLeaveExam) deps.requestLeaveExam(proceed);
+    else proceed();
   });
   for (const button of [dom["copy-resume"], dom["settings-copy-resume"]]) {
     button.addEventListener("click", () => {

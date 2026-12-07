@@ -7,7 +7,7 @@ export type Random = () => number;
 
 export const questionKinds = ["original", "generated", "lecture", "recording"] as const;
 export type QuestionKind = (typeof questionKinds)[number];
-export const modes = ["practice", "parked", "history", "settings"] as const;
+export const modes = ["practice", "exam", "parked", "history", "settings"] as const;
 export type Mode = (typeof modes)[number];
 export const chartViews = ["today", "week", "activity"] as const;
 export type ChartView = (typeof chartViews)[number];
@@ -136,6 +136,7 @@ export type FocusTarget =
   | "feedback-title"
   | "hide-slide"
   | "unknown-choice"
+  | "exam-title"
   | "parked-title"
   | "history-title"
   | "settings-title"

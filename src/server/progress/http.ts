@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { parseJson as parseUntrustedJson } from "../../shared/decode.ts";
+import { maxProgressBodyBytes } from "../../shared/progress.ts";
 
-export const maxBodyBytes = 1024 * 1024;
+export const maxBodyBytes = maxProgressBodyBytes;
 
 export const responseHeaders = {
   "Cache-Control": "no-store",

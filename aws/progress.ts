@@ -4,7 +4,7 @@ import { handleProgress } from "../src/server/progress/api.ts";
 import { jsonError, progressMethod } from "../src/server/progress/http.ts";
 import type { LambdaProgressEvent, LambdaProgressResult } from "../src/server/progress/lambda-transport.ts";
 import { createS3ProgressStore } from "../src/server/progress/s3-store.ts";
-import { isCurrentProgressRelease, progressApiPath } from "../src/shared/progress.ts";
+import { currentProgressVersion, isCurrentProgressRelease, progressApiPath } from "../src/shared/progress.ts";
 
 const client = new S3Client({});
 const forwardedHeaders = ["Authorization", "Content-Type", "Content-Length"];
@@ -51,5 +51,6 @@ export async function handler(event: LambdaProgressEvent): Promise<LambdaProgres
   }
   // Without a bucket the SDK fails before sending anything, which reports progress as unavailable.
   const store = createS3ProgressStore(client, process.env.ESHIP_S3_BUCKET ?? "");
-  return lambdaResult(await handleProgress(apiRequest(event, method), store));
+  const allowExams = event.readVersion === currentProgressVersion;
+  return lambdaResult(await handleProgress(apiRequest(event, method), store, undefined, { allowExams }));
 }

@@ -7,7 +7,8 @@ import { createProgressStore } from "../../src/client/state/progress-store.ts";
 import { storageKeys } from "../../src/client/state/storage-keys.ts";
 import { createSyncClient, hasSyncedCopy, syncStatusMessage, type SyncStatus } from "../../src/client/state/sync.ts";
 import { err, ok } from "../../src/shared/decode.ts";
-import { currentBank, currentProgressVersion } from "../../src/shared/progress.ts";
+import { currentBank, currentProgressVersion, maxProgressBodyBytes } from "../../src/shared/progress.ts";
+import { maxSavedExams, utf8ByteLength, type ExamAttempt } from "../../src/shared/exams.ts";
 import { course, indexOf, memoryStorage, testBank } from "./fakes.ts";
 
 const deviceKey = "b".repeat(64);
@@ -220,4 +221,148 @@ test("the request names the active bank independently of the app release", async
     bankRevision: currentBank.revision,
     progressVersion: currentProgressVersion
   });
+});
+
+test("a 409 retry merges distinct completed exams from two devices and uploads both", async () => {
+  const remoteExam = {
+    id: "exam-remote",
+    completedAt: 2_000,
+    durationSec: 900,
+    elapsedSec: 400,
+    score: 1,
+    total: 1,
+    label: "Remote exam",
+    variantMode: "original" as const,
+    items: [{ id: "Q1", signature: signature("Q1"), sample: 0, optionOrder: [0, 1, 2, 3], selected: 0, correct: true }]
+  };
+  const localExam = { ...remoteExam, id: "exam-local", completedAt: 3_000, label: "Local exam" };
+  const { store, sync, requests } = setup([
+    { status: 200, body: { revision: 1, records: {} } },
+    { status: 409 },
+    { status: 200, body: { revision: 2, records: {}, exams: [remoteExam] } },
+    { status: 200, body: { revision: 3 } }
+  ]);
+  assert.equal(store.recordExam(localExam), "saved");
+  await sync.run();
+  assert.deepEqual(
+    store.exams().map(attempt => attempt.id),
+    ["exam-local", "exam-remote"]
+  );
+  const finalUpload = requests.at(-1)?.body as { exams?: { id: string }[] };
+  assert.deepEqual(
+    finalUpload.exams?.map(attempt => attempt.id),
+    ["exam-local", "exam-remote"]
+  );
+});
+
+function makeHeavyAttempt(id: string, completedAt: number): ExamAttempt {
+  const items = Array.from({ length: 180 }, (_, i) => ({
+    id: `${"Q".repeat(120)}-${String(i)}`,
+    signature: "s".repeat(16),
+    sample: 0,
+    optionOrder: [0, 1, 2, 3],
+    selected: 0,
+    correct: true
+  }));
+  return {
+    id,
+    completedAt,
+    durationSec: 3600,
+    elapsedSec: 600,
+    score: items.length,
+    total: items.length,
+    label: `Exam ${id}`,
+    variantMode: "original",
+    items
+  };
+}
+
+test("sync trims merged exams when combined records and exam history would exceed maxProgressBodyBytes", async () => {
+  const remoteExams = Array.from({ length: 25 }, (_, i) => makeHeavyAttempt(`rem-${String(i)}`, 20_000 - i));
+  const { store, sync, requests } = setup([
+    { status: 200, body: { revision: 1, records: remoteQ2, exams: remoteExams } },
+    { status: 200, body: { revision: 2 } }
+  ]);
+  for (let i = 0; i < 25; i += 1) {
+    assert.equal(store.recordExam(makeHeavyAttempt(`loc-${String(i)}`, 30_000 - i)), "saved");
+  }
+  await sync.run();
+  const putBody = requests.find(({ request }) => request.method === "PUT")?.request.body ?? "";
+  assert.ok(putBody.length > 0 && utf8ByteLength(putBody) <= maxProgressBodyBytes);
+  const parsed = JSON.parse(putBody) as { records: Record<string, unknown>; exams?: { id: string }[] };
+  assert.deepEqual(Object.keys(parsed.records).sort(), ["Q1", "Q2"]);
+  const examCount = parsed.exams?.length ?? 0;
+  assert.ok(examCount > 0 && examCount < maxSavedExams);
+  assert.equal(parsed.exams?.[0]?.id, "loc-0");
+});
+
+test("sync preserves remote exams on upload even when localStorage rejects saving /exams", async () => {
+  const remoteExam = {
+    id: "exam-remote",
+    completedAt: 2_000,
+    durationSec: 900,
+    elapsedSec: 400,
+    score: 1,
+    total: 1,
+    label: "Remote exam",
+    variantMode: "original" as const,
+    items: [{ id: "Q1", signature: signature("Q1"), sample: 0, optionOrder: [0, 1, 2, 3], selected: 0, correct: true }]
+  };
+  const localExam = { ...remoteExam, id: "exam-local", completedAt: 3_000, label: "Local exam" };
+  const base = memoryStorage();
+  let blockExamsWrite = false;
+  const local = {
+    ...base.local,
+    write: (key: string, value: string) =>
+      blockExamsWrite && key.endsWith("/exams") ? err({ message: "QuotaExceededError" }) : base.local.write(key, value)
+  };
+  const { store } = createProgressStore({
+    storage: { ...base.storage, local },
+    keys: storageKeys("unit", testBank.id),
+    device: { key: () => deviceKey },
+    course,
+    clock: { now: () => 1_000 },
+    storedCustomBank: () => null,
+    report: error => {
+      throw error;
+    },
+    hooks: { bankConfigured: () => undefined, staleTab: () => undefined, storageSaved: () => undefined }
+  });
+  store.configure({ bank: testBank, custom: false, variants: noVariants });
+  assert.equal(store.recordExam(localExam), "saved");
+  blockExamsWrite = true;
+
+  const service = scriptedService([
+    { status: 200, body: { revision: 1, records: {}, exams: [remoteExam] } },
+    { status: 200, body: { revision: 2 } },
+    { status: 200, body: { revision: 2, records: {}, exams: [localExam, remoteExam] } }
+  ]);
+  const sync = createSyncClient({
+    http: service.http,
+    device: { key: () => deviceKey },
+    store,
+    pageUrl: () => "https://study.example/",
+    hooks: { status: () => undefined, progressMerged: () => undefined }
+  });
+  await sync.run();
+  const putBody = service.requests.find(({ request }) => request.method === "PUT")?.body as {
+    exams?: { id: string }[];
+  };
+  assert.deepEqual(
+    putBody.exams?.map(attempt => attempt.id),
+    ["exam-local", "exam-remote"]
+  );
+  assert.equal(
+    store.importProgress({ schemaVersion: 1, bank: testBank.id, records: {}, exams: [remoteExam] }).kind,
+    "storage-unavailable"
+  );
+  blockExamsWrite = false;
+  await sync.run();
+  const persisted = JSON.parse(
+    base.local.items.get(storageKeys("unit", testBank.id).profile(deviceKey, testBank.id).exams) ?? "[]"
+  ) as { id: string }[];
+  assert.deepEqual(
+    persisted.map(attempt => attempt.id),
+    ["exam-local", "exam-remote"]
+  );
 });

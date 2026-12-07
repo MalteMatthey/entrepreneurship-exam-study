@@ -83,8 +83,16 @@ function admit(request: Request): { method: "GET" | "PUT"; slot: ProgressSlot } 
   return { method, slot: { profile: sha256Hex(key), bank } };
 }
 
-async function readSaved(store: ProgressStore, slot: ProgressSlot, signal: AbortSignal): Promise<Response> {
+async function readSaved(
+  store: ProgressStore,
+  slot: ProgressSlot,
+  signal: AbortSignal,
+  allowExams: boolean
+): Promise<Response> {
   const progress = (await store.read(slot, signal)) ?? { revision: 0, records: {} };
+  if (!allowExams && progress.exams !== undefined) {
+    return jsonError(410, "reload_after_bank_update");
+  }
   return Response.json(progress, { headers: responseHeaders });
 }
 
@@ -103,13 +111,16 @@ async function save(store: ProgressStore, slot: ProgressSlot, request: Request):
 export async function handleProgress(
   request: Request,
   store: ProgressStore,
-  onError: ErrorReporter = logError
+  onError: ErrorReporter = logError,
+  options: { readonly allowExams?: boolean } = {}
 ): Promise<Response> {
   const admitted = admit(request);
   if (admitted instanceof Response) return admitted;
   const { method, slot } = admitted;
   try {
-    return method === "GET" ? await readSaved(store, slot, request.signal) : await save(store, slot, request);
+    return method === "GET"
+      ? await readSaved(store, slot, request.signal, options.allowExams ?? true)
+      : await save(store, slot, request);
   } catch (error) {
     return unavailable(error, onError);
   }

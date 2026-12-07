@@ -1,3 +1,4 @@
+import type { ExamAttempt } from "../../shared/exams.ts";
 import type { BankIndex } from "../core/bank.ts";
 import { mergeProgressData, snapshotToIncoming, type RemoteProgress } from "../core/progress-data.ts";
 import type { SamplingPreferences, StudyState } from "../core/types.ts";
@@ -27,6 +28,8 @@ export interface RecoveryTarget {
   readonly keys: ProfileKeys;
   readonly study: StudyState;
   sampling: SamplingPreferences;
+  exams: readonly ExamAttempt[];
+  examsDirty: boolean;
   persist: PersistState;
   stale: "revision" | "bank-recovery" | null;
 }
@@ -49,6 +52,8 @@ function recoverProgress(target: RecoveryTarget, deps: RecoveryDeps, remote: Rem
   if (!persisted.ok) return "storage-unavailable";
   applyProgressData(study, data);
   target.sampling = data.sampling;
+  target.exams = data.exams;
+  target.examsDirty = false;
   target.persist = { kind: "ok", text: persisted.value };
   if (persisted.value !== null) writeTabState(storage.session, keys, tabViewText(study, bank), null);
   deps.recovered();

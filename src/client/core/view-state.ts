@@ -36,7 +36,7 @@ export const historySorts: readonly HistorySort[] = [
   "lecture"
 ];
 export const parkedSorts: readonly ParkedSort[] = ["recent", "oldest", "lecture", "attempts"];
-const restoredModes: readonly Mode[] = ["parked", "history", "settings"];
+const restoredModes: readonly Mode[] = ["exam", "parked", "history", "settings"];
 export const parkedOriginChoices = ["all", ...questionKinds] as const;
 const viewFields = [
   "day",
